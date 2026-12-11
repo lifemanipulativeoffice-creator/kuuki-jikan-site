@@ -370,4 +370,17 @@ assert.equal((await call('POST', '/api/edit/paste', { items: [{ date: '2027-01-0
   assert.equal(st['12:30'], 'available'); assert.equal(st['15:30'], 'available');
 }
 
+// 赤・グレーの上をなぞって入れた予約（overFixed）：赤は上書き、ピンクとは重ねない、後ろの赤に名前を付け直す
+{
+  const D = '2026-12-09', T = (a, n) => Array.from({ length: n }, (_, i) => { const m = a + i * 10; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); });
+  await call('POST', '/api/edit/cells', { date: D, times: T(780, 12), color: 'red', name: '英会話' }, token2);
+  await call('POST', '/api/edit/cells', { date: D, times: T(960, 6), color: 'pink', name: '花子' }, token2);
+  assert.equal((await call('POST', '/api/edit/cells', { date: D, times: T(810, 6), color: 'pink', name: '太郎' }, token2)).status, 409);
+  const ok = await call('POST', '/api/edit/cells', { date: D, times: T(810, 6), color: 'pink', name: '太郎', overFixed: true }, token2);
+  assert.equal(ok.status, 200);
+  const c = ok.body.day.cells;
+  assert.equal(c['13:00'].n, '英会話'); assert.equal(c['13:30'].n, '太郎'); assert.equal(c['14:30'].c, 'red'); assert.equal(c['14:30'].n, '英会話');
+  assert.equal((await call('POST', '/api/edit/cells', { date: D, times: T(930, 12), color: 'pink', name: '次郎', overFixed: true }, token2)).status, 409); // ピンクとは重ねない
+}
+
 console.log('ALL TESTS PASSED');

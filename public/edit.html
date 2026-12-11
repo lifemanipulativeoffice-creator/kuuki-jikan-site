@@ -948,7 +948,8 @@ function dragRange(a, toTimeStr) {
   const from = toMin(a.time), to = toMin(toTimeStr), dir = to >= from ? 10 : -10;
   let lo = from, hi = from;
   for (let m = from + dir; dir > 0 ? m <= to : m >= to; m += dir) {
-    if (!times.includes(toTime(m)) || isBlocking(day.cells[toTime(m)])) break;
+    const c = day.cells[toTime(m)];
+    if (!times.includes(toTime(m)) || (isBlocking(c) && !(a.overFixed && isFixedCell(c)))) break;
     if (dir > 0) hi = m; else lo = m;
   }
   return { start: toTime(lo), minutes: hi - lo + 10 };
@@ -1208,7 +1209,7 @@ function dragStart(p) {
     dragState.active = { select: true };
     setSelection({ a: { date: p.date, time: p.time }, b: { date: p.date, time: p.time } });
   } else {
-    dragState.active = { date: p.date, time: p.time, range: { start: p.time, minutes: 10 }, fromEmpty: true, mode: 'new' };
+    dragState.active = { date: p.date, time: p.time, range: { start: p.time, minutes: 10 }, fromEmpty: true, mode: 'new', overFixed: !!p.overFixed };
     dragPaint(dragState.active);
   }
   if (p.touch && navigator.vibrate) try { navigator.vibrate(15); } catch {}
@@ -1226,10 +1227,11 @@ $('gridBody').addEventListener('pointerdown', e => {
   if (!day) return;
   const tt = ptTime(td, e.clientX, e.clientY);
   const booked = isBlocking(day.cells[tt]);
+  const fixedHit = isFixedCell(day.cells[tt]) && !copyMode && !pasteMode && !e.shiftKey; // 赤・グレーの上：なぞると予約を入れられる
   // Shift＋クリック：選択中なら範囲を広げる
   if (e.shiftKey && selection) { setSelection({ a: selection.a, b: { date: td.dataset.date, time: tt } }); dragState.suppressClick = true; return; }
   const touch = e.pointerType !== 'mouse';
-  dragState.pending = { date: td.dataset.date, time: tt, x: e.clientX, y: e.clientY, touch, select: copyMode || pasteMode || booked || e.shiftKey };
+  dragState.pending = { date: td.dataset.date, time: tt, x: e.clientX, y: e.clientY, touch, select: copyMode || pasteMode || (booked && !fixedHit) || e.shiftKey, overFixed: fixedHit };
   clearTimeout(dragState.timer);
   if (touch) dragState.timer = setTimeout(() => { if (dragState.pending) dragStart(dragState.pending); }, 400);
 });
@@ -1291,7 +1293,7 @@ function chooseAfterDrag(a) {
   m.onclick = ev => {
     const b = ev.target.closest('[data-ch]'); if (!b || b.disabled) return;
     done();
-    if (b.dataset.ch === 'new') openCell(a.date, a.range.start, len);
+    if (b.dataset.ch === 'new') openCell(a.date, a.range.start, len, a.overFixed);
     else if (b.dataset.ch === 'copy') { setSelection({ a: { date: a.date, time: r.t0 }, b: { date: a.date, time: r.t1 } }); doCopy(); }
   };
   setTimeout(() => { const f = m.querySelector('[data-ch=new]'); if (f) f.focus(); }, 0); // Enter で「予約を入れる」
@@ -1378,6 +1380,9 @@ function dragEnd(cancel) {
     updateBar(); return;
   }
   if (cancel) return;
+  if (a.overFixed && !(a.raw && a.raw !== a.time)) { // 赤・グレーを長押ししただけ：今までどおりその枠をまるごと選ぶ
+    selectWholeBooking(a.date, a.time); updateBar(); return;
+  }
   if (a.raw && a.raw !== a.time) { chooseAfterDrag(a); return; } // なぞったときは「予約を入れる／コピー」を選ぶ
   openCell(a.date, a.range.start, 0); // 長押しだけ（動かさない）は今までどおり記入画面
 }
@@ -1547,6 +1552,8 @@ function rangeTimes(time, minutes) {
 }
 // 重なりの対象：埋まり色の枠、または名前の入った枠（薄水色だけの枠は上書きしてよい）
 function isBlocking(cell) { return !!cell && ((cell.c && cell.c !== 'light') || !!cell.n); }
+// 赤・グレー（休み・施術外業務）。この上をなぞったときだけ予約を上書きで入れられる
+function isFixedCell(cell) { return !!cell && (cell.c === 'red' || cell.c === 'gray'); }
 
 // タップした枠が含まれる「1件の予約」（先頭の時刻と使っている枠）を求める
 function findBooking(day, time) {
@@ -1570,10 +1577,10 @@ function findBooking(day, time) {
 }
 
 // この時刻から最大何分入れられるか（次のほかの予約の手前まで）
-function maxMinutes(day, start, own) {
+function maxMinutes(day, start, own, overFixed) {
   const ownSet = new Set(own);
   let m = toMin(start);
-  while (m < GRID_END && (ownSet.has(toTime(m)) || !isBlocking(day.cells[toTime(m)]))) m += 10;
+  while (m < GRID_END && (ownSet.has(toTime(m)) || !isBlocking(day.cells[toTime(m)]) || (overFixed && isFixedCell(day.cells[toTime(m)])))) m += 10;
   return m - toMin(start);
 }
 
@@ -1593,7 +1600,7 @@ function updateOverlapWarn() {
   let msg = '';
   if (writing && v === 'all') {
     const own = new Set(current.own);
-    const hit = times.find(t => !own.has(t) && isBlocking(day.cells[t]));
+    const hit = times.find(t => !own.has(t) && isBlocking(day.cells[t]) && !(current.overFixed && isFixedCell(day.cells[t])));
     if (hit) msg = hit + ' に' + (day.cells[hit].n ? '「' + day.cells[hit].n + '」の' : 'ほかの') + '予約があるため、当日全ては入りません。';
   } else if (writing && Number(v) > current.max) {
     const t = toTime(toMin(current.time) + current.max);
@@ -1612,15 +1619,16 @@ function lengthLabel(v, start) {
   return v + '分（' + start + '〜' + toTime(Math.min(toMin(start) + v, GRID_END)) + '）' + (v > current.max ? ' × 入りません' : '');
 }
 
-function openCell(date, time, presetLen) {
+function openCell(date, time, presetLen, overFixed) {
   const day = days.find(d => d.date === date).day;
-  const bk = findBooking(day, time);
-  const cell = day.cells[bk.start];
+  overFixed = !!overFixed && isFixedCell(day.cells[time]) || (!!overFixed && rangeTimes(time, presetLen || 10).some(t => isFixedCell(day.cells[t])));
+  const bk = overFixed ? { start: time, own: [] } : findBooking(day, time); // 赤・グレーの上に入れるときは新しい予約として開く
+  const cell = overFixed ? null : day.cells[bk.start];
   const ownSet = new Set(bk.own);
-  current = { date, time: bk.start, orig: bk.start, own: bk.own, max: maxMinutes(day, bk.start, bk.own),
+  current = { date, time: bk.start, orig: bk.start, own: bk.own, overFixed, max: maxMinutes(day, bk.start, bk.own, overFixed),
     allBlocked: times.some(t => !ownSet.has(t) && isBlocking(day.cells[t])) };
   delete $('cellTitle').dataset.base;
-  $('cellTitle').textContent = label(date) + ' ' + bk.start + (bk.own.length === times.length ? '（当日全て）' : bk.own.length ? '（' + bk.own.length * 10 + '分の予約）' : '');
+  $('cellTitle').textContent = label(date) + ' ' + bk.start + (bk.own.length === times.length ? '（当日全て）' : bk.own.length ? '（' + bk.own.length * 10 + '分の予約）' : overFixed ? '（赤・グレーの上に入れます）' : '');
   chosenColor = cell ? (cell.c || null) : 'pink';
   $('nameInput').value = cell && cell.n ? cell.n : '';
   // 選択肢は設定ページで決めたもの。既存の予約の長さが選択肢にない場合は足す
@@ -1695,7 +1703,7 @@ async function saveCells(color, name, rng) {
   busy = true; $('saving').classList.remove('hidden');
   try {
     const moved = current.orig && current.time !== current.orig ? current.orig + ' → ' + current.time : '';
-    const r = await api('/api/edit/cells', { method: 'POST', body: { date: current.date, times: rng, ownTimes: current.own, color, name, exclude: !!(color || name) && !AUTO_EXCLUDE.includes(color) && $('excludeCheck').checked } });
+    const r = await api('/api/edit/cells', { method: 'POST', body: { date: current.date, times: rng, ownTimes: current.own, overFixed: !!current.overFixed, color, name, exclude: !!(color || name) && !AUTO_EXCLUDE.includes(color) && $('excludeCheck').checked } });
     const entry = days.find(d => d.date === r.date);
     if (entry) entry.day = r.day;
     render();

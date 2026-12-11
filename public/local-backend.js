@@ -93,8 +93,15 @@ function makeLocalBackend(DATA_KEY, DEMO_PASSWORD) {
       const name = String(body.name || '').trim().slice(0, 20);
       const own = new Set(body.ownTimes || []);
       if (body.color || name) {
-        const hit = body.times.find(t => !own.has(t) && day.cells[t] && ((day.cells[t].c && COLORS[day.cells[t].c].blocks) || day.cells[t].n));
+        const fixed = c => !!c && (c.c === 'red' || c.c === 'gray');
+        const hit = body.times.find(t => !own.has(t) && day.cells[t] && ((day.cells[t].c && COLORS[day.cells[t].c].blocks) || day.cells[t].n) && !(body.overFixed === true && fixed(day.cells[t])));
         if (hit) return reply({ ok: false, error: hit + ' からほかの予約があるため入りません。' }, 409);
+      }
+      let carried = null; // 赤・グレーを途中で分けたとき、後ろに残る部分にも元の名前を付ける
+      if (body.overFixed === true) {
+        const gi = TIMES.indexOf(body.times.slice().sort().pop()) + 1;
+        const nc = gi > 0 && gi < TIMES.length ? day.cells[TIMES[gi]] : null;
+        if (nc && (nc.c === 'red' || nc.c === 'gray') && !nc.n) for (let k = gi - 1; k >= 0; k--) { const c = day.cells[TIMES[k]]; if (!c || c.c !== nc.c) break; if (c.n) { carried = c; break; } }
       }
       (body.ownTimes || []).forEach(t => { if (!body.times.includes(t)) delete day.cells[t]; });
       body.times.forEach((t, i) => {
@@ -102,6 +109,11 @@ function makeLocalBackend(DATA_KEY, DEMO_PASSWORD) {
         if (!body.color && !n) delete day.cells[t];
         else day.cells[t] = Object.assign({}, body.color ? { c: body.color } : {}, n ? { n } : {}, i === 0 && body.exclude === true ? { x: 1 } : {});
       });
+      if (carried) {
+        const gi = TIMES.indexOf(body.times.slice().sort().pop()) + 1;
+        const nc = gi > 0 && gi < TIMES.length ? day.cells[TIMES[gi]] : null;
+        if (nc && nc.c === carried.c && !nc.n) { nc.n = carried.n; if (carried.x) nc.x = 1; }
+      }
       store[body.date] = day; save();
       return reply({ ok: true, date: body.date, day });
     }
