@@ -383,4 +383,16 @@ assert.equal((await call('POST', '/api/edit/paste', { items: [{ date: '2027-01-0
   assert.equal((await call('POST', '/api/edit/cells', { date: D, times: T(930, 12), color: 'pink', name: '次郎', overFixed: true }, token2)).status, 409); // ピンクとは重ねない
 }
 
+// 日曜はいつも休み。休診のチェックを外すと、その日だけ営業になる
+{
+  const S = '2027-01-03'; // 日曜
+  r = await call('POST', '/api/edit/day', { date: S, closed: false }, token2);
+  assert.equal(r.body.day.open, true); assert.equal(r.body.day.closed, false);
+  let wk = (await call('GET', '/api/week?start=2026-12-28')).body.days;
+  const sun = wk.find(d => d.date === S);
+  if (sun.open) { assert.equal(sun.closed, false); assert.ok(sun.slots.some(x => x.status === 'available')); }
+  r = await call('POST', '/api/edit/day', { date: S, closed: true }, token2);
+  assert.equal(r.body.day.open, undefined);
+}
+
 console.log('ALL TESTS PASSED');

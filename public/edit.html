@@ -430,7 +430,7 @@ body:has(.overlay:not(.hidden)) .copy-bar { display: none !important; }
 <div id="dayModal" class="overlay hidden" role="dialog" aria-modal="true">
   <div class="sheet">
     <h2 id="dayTitle"></h2>
-    <label class="toggle-row"><span>この日を休診にする<br><small style="color:var(--ink3)">患者向けには終日「休」と表示されます</small></span><input type="checkbox" id="closedCheck"></label>
+    <label class="toggle-row"><span>この日を休診にする<br><small id="closedNote" style="color:var(--ink3)">患者向けには終日「休」と表示されます</small></span><input type="checkbox" id="closedCheck"></label>
     <div class="actions" style="margin-top:14px">
       <button class="btn" type="button" data-close>閉じる</button>
       <button class="btn primary" type="button" id="daySaveBtn">保存</button>
@@ -581,7 +581,7 @@ function histDates(path, body) {
 async function snapshotDays(dates) {
   const out = {};
   for (const mo of [...new Set(dates.map(d => d.slice(0, 7)))]) {
-    (await api('/api/edit/month?month=' + mo)).days.forEach(x => { if (dates.includes(x.date)) out[x.date] = { closed: !!x.day.closed, cells: x.day.cells || {} }; });
+    (await api('/api/edit/month?month=' + mo)).days.forEach(x => { if (dates.includes(x.date)) out[x.date] = Object.assign({ closed: !!x.day.closed, cells: x.day.cells || {} }, x.day.open ? { open: true } : {}); });
   }
   dates.forEach(d => { if (!out[d]) out[d] = { closed: false, cells: {} }; });
   return out;
@@ -640,7 +640,9 @@ async function rawApi(path, options = {}) {
 let weekStart = getMonday(new Date());
 let pcMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1); // PC（1か月表）で表示中の月の1日
 let times = [];
-let days = []; // [{date, day:{closed, cells}}]
+let days = []; // [{date, day:{closed, open, cells}}]
+// 休みの日か（日曜はいつも休み。日曜でも「営業（open）」にした日は休みではない）
+function isOffDay(date, day) { return (parse(date).getDay() === 0 && !(day && day.open)) || !!(day && day.closed); }
 let current = null; // 編集中の枠 {date, time}
 let busy = false;
 
@@ -717,7 +719,7 @@ function renderMonth() {
   const frag = document.createDocumentFragment();
   days.forEach(({ date, day }) => {
     const d = parse(date);
-    const off = d.getDay() === 0 || day.closed;
+    const off = isOffDay(date, day);
     const tr = document.createElement('tr');
     if (off) tr.classList.add('off');
     if (d.getDay() === 1 && date !== days[0].date) tr.classList.add('wk');
@@ -832,7 +834,7 @@ function renderCols() {
     const d = parse(date);
     const multi = days.length > 7;
     th.innerHTML = (multi && d.getDay() === 0 ? d.getDate() : (d.getMonth() + 1) + '/' + d.getDate()) + '<br>' + WD[d.getDay()] + (day.closed ? (multi ? '' : ' 休') : '');
-    if (d.getDay() === 0) th.classList.add('sun');
+    if (d.getDay() === 0 && !day.open) th.classList.add('sun');
     if (multi && d.getDay() === 1 && date !== days[0].date) th.classList.add('wk');
     if (day.closed) th.classList.add('closed-day');
     if (date === today) th.style.boxShadow = 'inset 0 -3px 0 #f2c14e';
@@ -874,7 +876,7 @@ function renderCols() {
       const cell = day.cells[time];
       if (spans[di].span[time]) { td.rowSpan = spans[di].span[time]; td.classList.add('span'); }
       const d = parse(date);
-      if (d.getDay() === 0) td.classList.add('sun-col');
+      if (d.getDay() === 0 && !day.open) td.classList.add('sun-col');
       if (days.length > 7 && d.getDay() === 1 && di > 0) td.classList.add('wk');
       if (day.closed) td.classList.add('closed-col');
       if (cell && cell.c) td.classList.add('c-' + cell.c);
@@ -1763,7 +1765,8 @@ let currentDay = null;
 function openDay(date) {
   currentDay = date;
   $('dayTitle').textContent = label(date) + ' の設定';
-  $('closedCheck').checked = !!days.find(d => d.date === date).day.closed;
+  $('closedCheck').checked = isOffDay(date, days.find(d => d.date === date).day);
+  $('closedNote').textContent = parse(date).getDay() === 0 ? '日曜はいつも休みです。チェックを外すと、この日だけ営業として患者さんに○×が出ます' : '患者向けには終日「休」と表示されます';
   openModal('dayModal');
 }
 $('daySaveBtn').addEventListener('click', async () => {
@@ -1885,7 +1888,7 @@ function buildReportHtml() {
   let rows = '';
   monthDays.forEach(({ date, day }) => {
     const d = parse(date);
-    const closed = d.getDay() === 0 || day.closed;
+    const closed = isOffDay(date, day);
     rows += '<tr' + (closed ? ' class="g-closed"' : '') + '><td class="g-date' + (closed ? ' off' : '') + '">' + (d.getMonth() + 1) + '/' + d.getDate() + '(' + WD[d.getDay()] + ')</td>';
     if (closed && !Object.keys(day.cells).length) {
       rows += '<td class="g-off" colspan="' + times.length + '">休</td></tr>';
@@ -1931,7 +1934,7 @@ async function loadReport() {
     const bookings = [];
     let openDays = 0;
     r.days.forEach(({ date, day }) => {
-      if (parse(date).getDay() !== 0 && !day.closed) openDays++;
+      if (!isOffDay(date, day)) openDays++;
       bookings.push(...extractBookings(date, day));
     });
     reportData = { month, bookings, openDays, monthDays: r.days };
@@ -2356,7 +2359,7 @@ async function renderPatient() {
     $('ptHead').innerHTML = '<th>時間</th>' + ds.map(d => '<th>' + label(d.date).replace('(', '<br>(') + '</th>').join('');
     $('ptBody').innerHTML = ds[0].slots.map((s0, i) => '<tr><th>' + s0.time + '</th>' + ds.map(d => {
       const st = d.slots[i].status;
-      if (parse(d.date).getDay() === 0 || (d.closed && st !== 'none')) return '<td class="pt-off">休</td>';
+      if (d.closed && st !== 'none') return '<td class="pt-off">休</td>';
       if (st === 'none') return '<td class="pt-off">－</td>';
       return st === 'available' ? '<td class="pt-ok">○</td>' : st === 'consult' ? '<td class="pt-cs">要相談</td>' : '<td class="pt-ng">×</td>';
     }).join('') + '</tr>').join('');
@@ -2492,7 +2495,7 @@ async function pageKaikei() {
 function normalizeClientDay(raw) {
   const cells = {};
   if (raw && raw.cells && typeof raw.cells === 'object') for (const [t, c] of Object.entries(raw.cells)) if (c && typeof c === 'object' && COLOR_HEX[c.c] && c.c !== 'light') cells[t] = c;
-  return { closed: !!(raw && raw.closed), cells };
+  return Object.assign({ closed: !!(raw && raw.closed), cells }, raw && raw.open ? { open: true } : {});
 }
 
 // 日数が多いと時間がかかるので、60日ずつに分けて送る
@@ -2893,7 +2896,7 @@ async function exportOccupancy() {
       const date = fmt(d);
       const day = byDate[date] || { closed: false, cells: {} };
       const u = dayUtilization(date, day);
-      const closed = d.getDay() === 0 || !!day.closed || u.cap <= 0;
+      const closed = isOffDay(date, day) || u.cap <= 0;
       const bookings = closed ? 0 : extractBookings(date, day).filter(b => b.color !== 'gray' && !b.excluded).length;
       const availableMin = closed ? 0 : u.cap;
       days[date] = { closed, availableMin, blockedMin: UTIL_OPEN - availableMin, occupiedMin: closed ? 0 : u.minutes, bookings };
@@ -2918,7 +2921,7 @@ async function renderUtil() {
   if (r.times) times = r.times;
   const rows = r.days.map(({ date, day }) => {
     const u = dayUtilization(date, day);
-    const open = parse(date).getDay() !== 0 && !day.closed && u.cap > 0; // 1日まるごとグレー・除外の日は休みと同じ扱い
+    const open = !isOffDay(date, day) && u.cap > 0; // 1日まるごとグレー・除外の日は休みと同じ扱い
     return Object.assign({ date, open }, open ? u : { minutes: 0, rate: 0, cap: 0 });
   });
   const counted = rows.filter(x => x.open && !(utilExcludeZero && x.minutes === 0));

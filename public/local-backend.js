@@ -58,7 +58,7 @@ function makeLocalBackend(DATA_KEY, DEMO_PASSWORD) {
   }
   const rangeOcc = (day, a, b) => { for (let t = a; t < b; t += 10) { if (t >= 540 && t < 1380 && occupied(day, t)) return true; } return false; };
   const publicWeek = start => Array.from({ length: 7 }, (_, i) => {
-    const date = addD(start, i), day = getDay(date), closed = wday(date) === 0 || day.closed;
+    const date = addD(start, i), day = getDay(date), closed = (wday(date) === 0 && !day.open) || day.closed;
     return { date, closed, slots: DISPLAY.map(time => {
       const s = toM(time);
       const st = closed ? 'full' : rangeOcc(day, s, s + 60) ? 'full' : (rangeOcc(day, s - 30, s) || rangeOcc(day, s + 60, s + 90)) ? 'consult' : 'available';
@@ -118,13 +118,14 @@ function makeLocalBackend(DATA_KEY, DEMO_PASSWORD) {
       return reply({ ok: true, date: body.date, day });
     }
     if (url.pathname === '/api/edit/day') {
-      const day = JSON.parse(JSON.stringify(getDay(body.date))); day.closed = body.closed === true;
+      const day = JSON.parse(JSON.stringify(getDay(body.date))); const sun = wday(body.date) === 0;
+      day.closed = !sun && body.closed === true; if (sun && body.closed !== true) day.open = true; else delete day.open;
       store[body.date] = day; save();
       return reply({ ok: true, date: body.date, day });
     }
     if (url.pathname === '/api/edit/export') {
       const m0 = store.__meta || {};
-      const days = {}; Object.keys(store).filter(k => k !== '__meta').sort().forEach(k => { const d = store[k]; if (d.closed || Object.keys(d.cells || {}).length) days[k] = d; });
+      const days = {}; Object.keys(store).filter(k => k !== '__meta').sort().forEach(k => { const d = store[k]; if (d.closed || d.open || Object.keys(d.cells || {}).length) days[k] = d; });
       const extra = {};
       if (m0.settings) extra['meta/settings'] = m0.settings;
       if (m0.rules) extra['meta/fixed'] = m0.rules;

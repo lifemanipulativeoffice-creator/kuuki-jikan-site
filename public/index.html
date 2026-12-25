@@ -145,8 +145,7 @@ async function loadWeek() {
       days.forEach((day, i) => {
         const td = document.createElement('td');
         const status = day.slots[row].status;
-        if (dates[i].getDay() === 0) { td.className = 'cell-closed'; td.textContent = '休'; }
-        else if (status === 'none') { td.className = 'cell-closed'; td.textContent = '－'; }
+        if (status === 'none') { td.className = 'cell-closed'; td.textContent = '－'; }
         else if (day.closed) { td.className = 'cell-closed'; td.textContent = '休'; }
         else if (status === 'available') { td.className = 'cell-ok'; td.textContent = '○'; }
         else if (status === 'consult') { td.className = 'cell-consult'; td.textContent = '要相談'; }
