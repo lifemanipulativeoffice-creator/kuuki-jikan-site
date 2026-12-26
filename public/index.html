@@ -57,6 +57,9 @@ body {
   .print-only { display: block; }
   @page { size: A4 portrait; margin: 12mm; }
 }
+.notices { margin: 16px auto 0; max-width: 640px; }
+.notices img { display: block; width: 100%; height: auto; margin: 0 auto 14px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+@media print { .notices { display: none; } }
 </style>
 </head>
 <body>
@@ -89,6 +92,8 @@ body {
     <div class="legend-item"><span class="status-circle consult">要相談</span><span>時間調整が必要</span></div>
     <div class="legend-item"><span class="status-circle full">×</span><span>予約不可</span></div>
   </div>
+
+  <div class="notices" id="notices"></div>
 
   <div class="contact-area">
     <a class="contact-button line" href="https://lin.ee/61mRZYN" target="_blank" rel="noopener">LINEで予約・問い合わせ</a>
@@ -164,6 +169,11 @@ document.getElementById('prevWeek').addEventListener('click', () => { if (weekSt
 document.getElementById('nextWeek').addEventListener('click', () => { weekStart = addDays(weekStart, 7); updateNav(); loadWeek(); });
 updateNav();
 loadWeek();
+// お知らせ画像（年末年始の案内など）。スタッフ画面の「お知らせ画像」で登録したものが出る
+fetch('/api/notices', { cache: 'no-store' }).then(r => r.json()).then(j => {
+  const box = document.getElementById('notices');
+  (j.items || []).forEach(it => { const img = document.createElement('img'); img.src = it.img; img.alt = it.alt || 'お知らせ'; img.loading = 'lazy'; box.appendChild(img); });
+}).catch(() => {});
 </script>
 </body>
 </html>

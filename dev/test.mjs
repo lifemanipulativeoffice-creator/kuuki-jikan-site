@@ -395,4 +395,15 @@ assert.equal((await call('POST', '/api/edit/paste', { items: [{ date: '2027-01-0
   assert.equal(r.body.day.open, undefined);
 }
 
+// お知らせ画像：保存・期間・公開API
+{
+  const img = 'data:image/jpeg;base64,' + 'A'.repeat(100);
+  r = await call('POST', '/api/edit/notices', { items: [{ img, alt: '年末年始', on: true }, { img, on: true, to: '2000-01-01' }, { img, on: false }] }, token2);
+  assert.equal(r.status, 200); assert.equal(r.body.items.length, 3);
+  const pub = await call('GET', '/api/notices');
+  assert.equal(pub.body.items.length, 1); assert.equal(pub.body.items[0].alt, '年末年始');
+  assert.equal((await call('POST', '/api/edit/notices', { items: [{ img: 'javascript:alert(1)' }] }, token2)).status, 400);
+  assert.equal((await call('POST', '/api/edit/notices', { items: [] })).status, 401);
+}
+
 console.log('ALL TESTS PASSED');

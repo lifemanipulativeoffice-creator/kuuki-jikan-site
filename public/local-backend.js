@@ -75,6 +75,11 @@ function makeLocalBackend(DATA_KEY, DEMO_PASSWORD) {
     if (url.pathname === '/api/login') {
       return body.password === DEMO_PASSWORD ? reply({ ok: true, token: 'demo-token' }) : reply({ ok: false, error: 'パスワードが違います。' }, 401);
     }
+    if (url.pathname === '/api/notices') { // 患者ページのお知らせ画像（表示ON・期間内だけ）
+      const td = (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
+      const items = ((store.__meta && store.__meta.notices) || []).filter(i => i.on && (!i.from || i.from <= td) && (!i.to || td <= i.to)).map(({ id, img, alt }) => ({ id, img, alt }));
+      return reply({ ok: true, items });
+    }
     if (url.pathname === '/api/week') return reply({ ok: true, days: publicWeek(url.searchParams.get('start')) }); // 患者向け（○×だけ）
     if (auth !== 'Bearer demo-token') return reply({ ok: false, error: 'ログインしてください。' }, 401);
     if (url.pathname === '/api/edit/week') {
@@ -152,6 +157,15 @@ function makeLocalBackend(DATA_KEY, DEMO_PASSWORD) {
     if (url.pathname === '/api/edit/import-status') return reply({ ok: true, configured: false, demo: true, sheetName: 'CMYK臨時予約表' });
     // ---- 設定 ----
     const meta = store.__meta || (store.__meta = { settings: { lengths: [10, 20, 30, 40, 60, 70, 90, 120, 'all'], defaultLength: 60 }, cancels: [], rules: [] });
+    if (url.pathname === '/api/edit/notices') {
+      if ((init.method || 'GET') === 'POST') {
+        const items = (body.items || []).filter(i => i && typeof i.img === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(i.img)).slice(0, 3)
+          .map(i => ({ id: i.id || Math.random().toString(36).slice(2, 10), img: i.img, alt: String(i.alt || '').slice(0, 100), on: i.on !== false, from: /^\d{4}-\d{2}-\d{2}$/.test(i.from || '') ? i.from : '', to: /^\d{4}-\d{2}-\d{2}$/.test(i.to || '') ? i.to : '' }));
+        meta.notices = items;
+        if (!save()) return reply({ ok: false, error: 'この端末に保存できませんでした（画像が大きすぎる可能性があります）。' }, 400);
+      }
+      return reply({ ok: true, items: meta.notices || [] });
+    }
     if (url.pathname === '/api/edit/settings') {
       if ((init.method || 'GET') === 'POST') {
         const all = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 150, 180, 'all'];
